@@ -1,64 +1,65 @@
-"""Minimal Telegram polling prototype for Voxcribe."""
+"""Minimal Telegram polling prototype for Voxcribe using aiogram."""
 
+import asyncio
 import logging
 import os
 
-from telegram import Update
-from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
+from aiogram import Bot, Dispatcher, F
+from aiogram.filters import CommandStart
+from aiogram.types import Message
 
 
 logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     level=logging.INFO,
 )
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("voxcribe")
+
+dispatcher = Dispatcher()
 
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+@dispatcher.message(CommandStart())
+async def handle_start(message: Message) -> None:
     """Confirm that the bot is connected and ready."""
-    if update.message is not None:
-        await update.message.reply_text("Voxcribe подключён. Отправь текст или голосовое сообщение.")
+    await message.answer(
+        "Voxcribe подключён. Отправь текст или голосовое сообщение."
+    )
 
 
-async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Acknowledge an ordinary text message without logging its contents."""
-    if update.message is not None:
-        await update.message.reply_text("Текстовое сообщение получено.")
-
-
-async def handle_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Report safe voice metadata; downloading is intentionally a later step."""
-    message = update.message
-    if message is None or message.voice is None:
+@dispatcher.message(F.voice)
+async def handle_voice(message: Message) -> None:
+    """Acknowledge voice metadata; downloading is intentionally a later step."""
+    voice = message.voice
+    if voice is None:
         return
 
-    voice = message.voice
     logger.info(
-        "Voice update received: update_id=%s message_id=%s duration=%s file_size=%s",
-        update.update_id,
+        "Voice message received: message_id=%s duration_seconds=%s file_size=%s",
         message.message_id,
         voice.duration,
         voice.file_size,
     )
-    await message.reply_text(
+    await message.answer(
         "Голосовое сообщение получено. "
         f"Длительность: {voice.duration} сек."
     )
 
 
-def main() -> None:
+@dispatcher.message(F.text)
+async def handle_text(message: Message) -> None:
+    """Acknowledge an ordinary text message without logging its contents."""
+    await message.answer("Текстовое сообщение получено.")
+
+
+async def main() -> None:
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     if not token:
         raise RuntimeError("Не задана переменная окружения TELEGRAM_BOT_TOKEN")
 
-    application = Application.builder().token(token).build()
-    application.add_handler(CommandHandler("start", start))
-    application.add_handler(MessageHandler(filters.VOICE, handle_voice))
-    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
-
+    bot = Bot(token=token)
     logger.info("Voxcribe Telegram prototype started; waiting for messages")
-    application.run_polling(allowed_updates=["message"])
+    await dispatcher.start_polling(bot, allowed_updates=["message"])
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
